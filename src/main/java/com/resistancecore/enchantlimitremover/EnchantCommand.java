@@ -1,387 +1,283 @@
 package com.resistancecore.enchantlimitremover;
 
 import org.bukkit.command.Command;
-import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
+import org.bukkit.command.TabExecutor;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.EnchantmentStorageMeta;
-import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
 
-import java.util.List;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TreeSet;
+import java.util.UUID;
 
-public class EnchantCommand implements CommandExecutor {
+public class EnchantCommand implements TabExecutor {
+
+    private static final List<String> SUBCOMMANDS = List.of("add", "remove", "clear", "list", "info", "reload");
+    private static final int[] COMMON_LEVELS = {1, 2, 3, 4, 5, 10, 15, 20, 25, 30, 50, 100};
+
     private final EnchantLimitRemover plugin;
-    private final Map<String, Long> cooldowns = new HashMap<>();
+    private final EnchantCost cost;
+    private final Map<UUID, Long> cooldowns = new HashMap<>();
 
     public EnchantCommand(EnchantLimitRemover plugin) {
         this.plugin = plugin;
+        this.cost = new EnchantCost(plugin);
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (!(sender instanceof Player)) {
-            sender.sendMessage("§cThis command can only be used by players!");
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(plugin.getMessage("player-only"));
             return true;
         }
 
-        Player player = (Player) sender;
-
-        if (!player.hasPermission("elr.admin")) {
-            player.sendMessage(getConfigMessage("no-permission", "§cYou don't have permission to use this command!"));
+        String sub = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
+        if (!SUBCOMMANDS.contains(sub)) {
+            sendHelp(player);
+            return true;
+        }
+        if (!canUse(player, sub)) {
+            player.sendMessage(plugin.getMessage("no-permission"));
             return true;
         }
 
-        if (args.length < 1) {
-            sendHelpMessage(player);
-            return true;
-        }
-
-        switch (args[0].toLowerCase()) {
-            case "add":
+        switch (sub) {
+            case "add" -> {
                 if (args.length < 3) {
-                    player.sendMessage("§cUsage: /elrenchant add <enchantment> <level>");
-                    return true;
+                    player.sendMessage(plugin.getMessage("usage-add"));
+                } else {
+                    add(player, args[1], args[2]);
                 }
-                handleAddEnchant(player, args[1], args[2]);
-                break;
-
-            case "remove":
+            }
+            case "remove" -> {
                 if (args.length < 2) {
-                    player.sendMessage("§cUsage: /elrenchant remove <enchantment>");
-                    return true;
+                    player.sendMessage(plugin.getMessage("usage-remove"));
+                } else {
+                    remove(player, args[1]);
                 }
-                handleRemoveEnchant(player, args[1]);
-                break;
-
-            case "list":
-                handleListEnchants(player);
-                break;
-
-            case "reload":
-                handleReload(player);
-                break;
-
-            case "info":
-                handleInfo(player);
-                break;
-
-            case "clear":
-                handleClearEnchants(player);
-                break;
-
-            default:
-                sendHelpMessage(player);
-                break;
+            }
+            case "clear" -> clear(player);
+            case "list" -> list(player);
+            case "info" -> info(player);
+            case "reload" -> {
+                plugin.reloadConfig();
+                cooldowns.clear();
+                player.sendMessage(plugin.getMessage("config-reloaded"));
+            }
         }
-
         return true;
     }
 
-    private void sendHelpMessage(Player player) {
-        player.sendMessage("§6═══════ EnchantLimitRemover Commands ═══════");
-        player.sendMessage("§e/elrenchant add <enchant> <level> §7- Add enchantment to item");
-        player.sendMessage("§e/elrenchant remove <enchant> §7- Remove enchantment from item");
-        player.sendMessage("§e/elrenchant clear §7- Remove all enchantments from item");
-        player.sendMessage("§e/elrenchant list §7- List all available enchantments");
-        player.sendMessage("§e/elrenchant info §7- Show item enchantment info");
-        player.sendMessage("§e/elrenchant reload §7- Reload plugin configuration");
-        player.sendMessage("§6═══════════════════════════════════════════");
-    }
-    
-    private String getConfigMessage(String key, String defaultMessage) {
-        return plugin.getConfig().getString("messages." + key, defaultMessage)
-                .replace("{prefix}", plugin.getConfig().getString("messages.prefix", "§6[§eELR§6] "));
+    private boolean canUse(Player player, String sub) {
+        return player.hasPermission("elr.admin") || player.hasPermission("elr.command." + sub);
     }
 
-    private boolean checkCooldown(Player player) {
-        if (!plugin.getConfig().getBoolean("cooldowns.enabled", false)) {
-            return true;
-        }
-        
-        // Check cooldown bypass permission
-        if (player.hasPermission("elr.bypass.cooldown")) {
-            return true;
-        }
-
-        String playerName = player.getName();
-        long cooldownDuration = plugin.getConfig().getLong("cooldowns.duration", 60) * 1000; // Convert to milliseconds
-        
-        if (cooldowns.containsKey(playerName)) {
-            long timeLeft = cooldowns.get(playerName) + cooldownDuration - System.currentTimeMillis();
-            if (timeLeft > 0) {
-                String message = getConfigMessage("cooldown-active", "§cYou must wait {time} seconds before using this command again!")
-                        .replace("{time}", String.valueOf(timeLeft / 1000));
-                player.sendMessage(message);
-                return false;
+    private void sendHelp(Player player) {
+        player.sendMessage(plugin.getMessage("help-header"));
+        for (String sub : SUBCOMMANDS) {
+            if (canUse(player, sub)) {
+                player.sendMessage(plugin.getMessage("help-" + sub));
             }
         }
-        
-        cooldowns.put(playerName, System.currentTimeMillis());
-        return true;
     }
 
-    /**
-     * Gets the maximum enchantment level for a player considering all limits
-     */
-    private int getMaxLevelForPlayer(Player player, Enchantment enchantment, Material itemType) {
-        // Start with base config level
-        int maxLevel = plugin.getConfig().getInt("max-enchant-level", 10);
-        
-        plugin.debugLog("Base max level from config: " + maxLevel);
-        
-        // Apply permission-based level (if higher)
-        if (plugin.getConfig().getBoolean("use-permission-levels", true)) {
-            int permissionLevel = plugin.getCachedPermissionLevel(player);
-            if (permissionLevel > 0) {
-                maxLevel = Math.max(maxLevel, permissionLevel);
-                plugin.debugLog("Applied permission level " + permissionLevel + ", new max: " + maxLevel);
-            }
-        }
-        
-        // Apply item-specific limits (if lower)
-        if (plugin.getConfig().getBoolean("item-specific-limits.enabled", false) && enchantment != null && itemType != null) {
-            String itemKey = itemType.name();
-            String enchantKey = enchantment.getKey().getKey();
-            String configPath = "item-specific-limits.items." + itemKey + "." + enchantKey;
-            
-            if (plugin.getConfig().contains(configPath)) {
-                int itemSpecificLimit = plugin.getConfig().getInt(configPath, maxLevel);
-                maxLevel = Math.min(maxLevel, itemSpecificLimit);
-                plugin.debugLog("Applied item-specific limit for " + itemKey + "." + enchantKey + ": " + itemSpecificLimit + ", new max: " + maxLevel);
-            }
-        }
-        
-        // Apply absolute maximum limit (security)
-        int absoluteMax = plugin.getConfig().getInt("security.absolute-max-level", 1000);
-        maxLevel = Math.min(maxLevel, absoluteMax);
-        
-        plugin.debugLog("Final max level for " + player.getName() + ": " + maxLevel);
-        
-        return maxLevel;
-    }
-
-    private void handleAddEnchant(Player player, String enchantName, String levelStr) {
-        if (!checkCooldown(player)) {
+    private void add(Player player, String name, String levelArg) {
+        if (isOnCooldown(player)) {
             return;
         }
-
-        ItemStack item = player.getInventory().getItemInMainHand();
-        if (item == null || item.getType().isAir()) {
-            player.sendMessage(getConfigMessage("no-item", "§cYou must hold an item in your main hand!"));
+        ItemStack item = getHeldItem(player);
+        if (item == null) {
             return;
         }
-
-        try {
-            Enchantment enchantment = Enchantment.getByKey(NamespacedKey.minecraft(enchantName.toLowerCase()));
-            if (enchantment == null) {
-                player.sendMessage(getConfigMessage("invalid-enchant", "§cInvalid enchantment name! Use §e/elrenchant list §cto see available enchantments."));
-                return;
-            }
-
-            int level = Integer.parseInt(levelStr);
-            if (level <= 0) {
-                player.sendMessage(getConfigMessage("invalid-level", "§cEnchantment level must be greater than 0!"));
-                return;
-            }
-
-            // Check if enchantment is disabled
-            List<String> disabledEnchants = plugin.getConfig().getStringList("disabled-enchantments");
-            if (disabledEnchants.contains(enchantment.getKey().getKey().toLowerCase())) {
-                // Check bypass permission
-                if (!player.hasPermission("elr.bypass.disabled")) {
-                    player.sendMessage(getConfigMessage("enchant-disabled", "§cThis enchantment is disabled!"));
-                    return;
-                }
-                plugin.debugLog("Player " + player.getName() + " bypassed disabled enchantment: " + enchantment.getKey().getKey());
-            }
-
-            // Get max level for this player, enchantment, and item
-            int maxLevel = getMaxLevelForPlayer(player, enchantment, item.getType());
-            if (level > maxLevel) {
-                String message = getConfigMessage("level-too-high", "§cMaximum enchantment level for you is {max-level}!")
-                        .replace("{max-level}", String.valueOf(maxLevel));
-                player.sendMessage(message);
-                return;
-            }
-
-            // Handle enchanted books differently
-            if (item.getType() == Material.ENCHANTED_BOOK) {
-                EnchantmentStorageMeta meta = (EnchantmentStorageMeta) item.getItemMeta();
-                if (meta != null) {
-                    meta.addStoredEnchant(enchantment, level, true);
-                    item.setItemMeta(meta);
-                }
-            } else {
-                // Handle regular items
-                item.addUnsafeEnchantment(enchantment, level);
-            }
-            
-            if (plugin.getConfig().getBoolean("show-messages", true)) {
-                String message = getConfigMessage("enchant-added", "§aSuccessfully added §e{enchantment} {level} §ato item!")
-                        .replace("{enchantment}", enchantment.getKey().getKey())
-                        .replace("{level}", String.valueOf(level));
-                player.sendMessage(message);
-            }
-            
-            plugin.debugLog("Player " + player.getName() + " added " + enchantment.getKey().getKey() + " " + level + " to " + item.getType());
-            
-        } catch (NumberFormatException e) {
-            player.sendMessage(getConfigMessage("invalid-level", "§cInvalid level number! Please enter a valid integer."));
-        }
-    }
-
-    private void handleRemoveEnchant(Player player, String enchantName) {
-        ItemStack item = player.getInventory().getItemInMainHand();
-        if (item == null || item.getType().isAir()) {
-            player.sendMessage(getConfigMessage("no-item", "§cYou must hold an item in your main hand!"));
-            return;
-        }
-
-        Enchantment enchantment = Enchantment.getByKey(NamespacedKey.minecraft(enchantName.toLowerCase()));
+        Enchantment enchantment = findEnchantment(player, name);
         if (enchantment == null) {
-            player.sendMessage(getConfigMessage("invalid-enchant", "§cInvalid enchantment name! Use §e/elrenchant list §cto see available enchantments."));
             return;
         }
 
-        // Handle enchanted books differently
-        if (item.getType() == Material.ENCHANTED_BOOK) {
-            EnchantmentStorageMeta meta = (EnchantmentStorageMeta) item.getItemMeta();
-            if (meta != null) {
-                if (meta.hasStoredEnchant(enchantment)) {
-                    meta.removeStoredEnchant(enchantment);
-                    item.setItemMeta(meta);
-                    String message = getConfigMessage("enchant-removed", "§aSuccessfully removed §e{enchantment} §afrom enchanted book!")
-                            .replace("{enchantment}", enchantment.getKey().getKey());
-                    player.sendMessage(message);
-                } else {
-                    player.sendMessage("§cThis enchanted book doesn't have " + enchantment.getKey().getKey() + "!");
-                }
-            }
-        } else {
-            // Handle regular items
-            if (item.getEnchantments().containsKey(enchantment)) {
-                item.removeEnchantment(enchantment);
-                String message = getConfigMessage("enchant-removed", "§aSuccessfully removed §e{enchantment} §afrom item!")
-                        .replace("{enchantment}", enchantment.getKey().getKey());
-                player.sendMessage(message);
-            } else {
-                player.sendMessage("§cThis item doesn't have " + enchantment.getKey().getKey() + "!");
-            }
-        }
-        
-        plugin.debugLog("Player " + player.getName() + " removed " + enchantment.getKey().getKey() + " from " + item.getType());
-    }
-
-    private void handleClearEnchants(Player player) {
-        ItemStack item = player.getInventory().getItemInMainHand();
-        if (item == null || item.getType().isAir()) {
-            player.sendMessage(getConfigMessage("no-item", "§cYou must hold an item in your main hand!"));
-            return;
-        }
-
-        if (item.getType() == Material.ENCHANTED_BOOK) {
-            EnchantmentStorageMeta meta = (EnchantmentStorageMeta) item.getItemMeta();
-            if (meta != null) {
-                Map<Enchantment, Integer> storedEnchants = meta.getStoredEnchants();
-                for (Enchantment enchant : storedEnchants.keySet()) {
-                    meta.removeStoredEnchant(enchant);
-                }
-                item.setItemMeta(meta);
-                player.sendMessage(getConfigMessage("enchants-cleared", "§aAll enchantments removed from enchanted book!"));
-            }
-        } else {
-            Map<Enchantment, Integer> enchants = item.getEnchantments();
-            for (Enchantment enchant : enchants.keySet()) {
-                item.removeEnchantment(enchant);
-            }
-            player.sendMessage(getConfigMessage("enchants-cleared", "§aAll enchantments removed from item!"));
-        }
-        
-        plugin.debugLog("Player " + player.getName() + " cleared all enchantments from " + item.getType());
-    }
-
-    private void handleListEnchants(Player player) {
-        player.sendMessage("§6═══════ Available Enchantments ═══════");
-        player.sendMessage("§7Format: §eenchantment_name §7(Vanilla Max: §aX§7, Your Max: §bY§7)");
-        player.sendMessage("");
-        
-        List<String> disabledEnchants = plugin.getConfig().getStringList("disabled-enchantments");
-        int playerMaxLevel = getMaxLevelForPlayer(player, null, null);
-        
-        for (Enchantment enchant : Enchantment.values()) {
-            String enchantName = enchant.getKey().getKey();
-            int vanillaMax = enchant.getMaxLevel();
-            
-            // Check if enchantment is disabled
-            if (disabledEnchants.contains(enchantName.toLowerCase())) {
-                if (player.hasPermission("elr.bypass.disabled")) {
-                    player.sendMessage("§e- " + enchantName + " §7(Vanilla: §a" + vanillaMax + "§7, Your Max: §b" + playerMaxLevel + "§7) §c[DISABLED - BYPASSED]");
-                } else {
-                    player.sendMessage("§c- " + enchantName + " §7(§cDISABLED§7)");
-                }
-            } else {
-                player.sendMessage("§e- " + enchantName + " §7(Vanilla: §a" + vanillaMax + "§7, Your Max: §b" + playerMaxLevel + "§7)");
-            }
-        }
-        player.sendMessage("§6══════════════════════════════════════");
-    }
-
-    private void handleInfo(Player player) {
-        ItemStack item = player.getInventory().getItemInMainHand();
-        if (item == null || item.getType().isAir()) {
-            player.sendMessage(getConfigMessage("no-item", "§cYou must hold an item in your main hand!"));
-            return;
-        }
-
-        player.sendMessage("§6═══════ Item Enchantment Info ═══════");
-        player.sendMessage("§eItem: §f" + item.getType().name());
-        
-        if (item.getType() == Material.ENCHANTED_BOOK) {
-            EnchantmentStorageMeta meta = (EnchantmentStorageMeta) item.getItemMeta();
-            if (meta != null && meta.hasStoredEnchants()) {
-                player.sendMessage("§eStored Enchantments:");
-                for (Map.Entry<Enchantment, Integer> entry : meta.getStoredEnchants().entrySet()) {
-                    int maxForThis = getMaxLevelForPlayer(player, entry.getKey(), item.getType());
-                    player.sendMessage("§a- " + entry.getKey().getKey().getKey() + " " + entry.getValue() + " §7(Max: §b" + maxForThis + "§7)");
-                }
-            } else {
-                player.sendMessage("§7No stored enchantments");
-            }
-        } else {
-            if (item.getEnchantments().isEmpty()) {
-                player.sendMessage("§7No enchantments");
-            } else {
-                player.sendMessage("§eEnchantments:");
-                for (Map.Entry<Enchantment, Integer> entry : item.getEnchantments().entrySet()) {
-                    int maxForThis = getMaxLevelForPlayer(player, entry.getKey(), item.getType());
-                    player.sendMessage("§a- " + entry.getKey().getKey().getKey() + " " + entry.getValue() + " §7(Max: §b" + maxForThis + "§7)");
-                }
-            }
-        }
-        
-        player.sendMessage("§eYour base max level: §a" + getMaxLevelForPlayer(player, null, null));
-        player.sendMessage("§ePermission level: §a" + plugin.getCachedPermissionLevel(player));
-        player.sendMessage("§eAbsolute max level: §a" + plugin.getConfig().getInt("security.absolute-max-level", 1000));
-        player.sendMessage("§6═══════════════════════════════════════");
-    }
-
-    private void handleReload(Player player) {
+        int level;
         try {
-            plugin.reloadConfig();
-            // Clear cooldowns on reload
-            cooldowns.clear();
-            String message = getConfigMessage("config-reloaded", "§aPlugin configuration reloaded successfully!");
-            player.sendMessage(message);
-            
-            plugin.debugLog("Configuration reloaded by " + player.getName());
-        } catch (Exception e) {
-            player.sendMessage("§cError reloading configuration: " + e.getMessage());
-            plugin.getLogger().severe("Error reloading config: " + e.getMessage());
+            level = Integer.parseInt(levelArg);
+        } catch (NumberFormatException e) {
+            level = 0;
         }
+        if (level < 1) {
+            player.sendMessage(plugin.getMessage("invalid-level"));
+            return;
+        }
+
+        String key = enchantment.getKey().getKey();
+        if (plugin.isDisabled(enchantment) && !player.hasPermission("elr.bypass.disabled")) {
+            player.sendMessage(plugin.getMessage("enchant-disabled").replace("{enchantment}", key));
+            return;
+        }
+
+        int max = plugin.getMaxLevel(player, enchantment, item.getType());
+        if (level > max) {
+            player.sendMessage(plugin.getMessage("level-too-high").replace("{max-level}", String.valueOf(max)));
+            return;
+        }
+
+        // Enchant before charging, so a held stack of the payment item isn't taken as payment
+        int oldLevel = ItemEnchants.get(item).getOrDefault(enchantment, 0);
+        ItemEnchants.set(item, enchantment, level);
+        if (!cost.charge(player, level)) {
+            ItemEnchants.set(item, enchantment, oldLevel);
+            return;
+        }
+        startCooldown(player);
+
+        plugin.debug(player.getName() + " added " + key + " " + level + " to " + item.getType());
+        if (plugin.getConfig().getBoolean("show-messages")) {
+            player.sendMessage(plugin.getMessage("enchant-added")
+                    .replace("{enchantment}", key)
+                    .replace("{level}", String.valueOf(level)));
+        }
+    }
+
+    private void remove(Player player, String name) {
+        ItemStack item = getHeldItem(player);
+        if (item == null) {
+            return;
+        }
+        Enchantment enchantment = findEnchantment(player, name);
+        if (enchantment == null) {
+            return;
+        }
+
+        String key = enchantment.getKey().getKey();
+        if (!ItemEnchants.get(item).containsKey(enchantment)) {
+            player.sendMessage(plugin.getMessage("not-on-item").replace("{enchantment}", key));
+            return;
+        }
+        ItemEnchants.set(item, enchantment, 0);
+        player.sendMessage(plugin.getMessage("enchant-removed").replace("{enchantment}", key));
+    }
+
+    private void clear(Player player) {
+        ItemStack item = getHeldItem(player);
+        if (item == null) {
+            return;
+        }
+        for (Enchantment enchantment : ItemEnchants.get(item).keySet()) {
+            ItemEnchants.set(item, enchantment, 0);
+        }
+        player.sendMessage(plugin.getMessage("enchants-cleared"));
+    }
+
+    private void list(Player player) {
+        player.sendMessage(plugin.getMessage("list-header")
+                .replace("{max-level}", String.valueOf(plugin.getMaxLevel(player, null, null))));
+        for (Enchantment enchantment : EnchantLimitRemover.getEnchantmentRegistry()) {
+            player.sendMessage(plugin.getMessage(plugin.isDisabled(enchantment) ? "list-disabled" : "list-entry")
+                    .replace("{enchantment}", enchantment.getKey().getKey())
+                    .replace("{vanilla-max}", String.valueOf(enchantment.getMaxLevel())));
+        }
+    }
+
+    private void info(Player player) {
+        ItemStack item = getHeldItem(player);
+        if (item == null) {
+            return;
+        }
+
+        player.sendMessage(plugin.getMessage("info-item").replace("{item}", item.getType().name()));
+        Map<Enchantment, Integer> enchants = ItemEnchants.get(item);
+        if (enchants.isEmpty()) {
+            player.sendMessage(plugin.getMessage("info-none"));
+        }
+        enchants.forEach((enchantment, level) -> player.sendMessage(plugin.getMessage("info-entry")
+                .replace("{enchantment}", enchantment.getKey().getKey())
+                .replace("{level}", String.valueOf(level))
+                .replace("{max-level}", String.valueOf(plugin.getMaxLevel(player, enchantment, item.getType())))));
+        player.sendMessage(plugin.getMessage("info-max-level")
+                .replace("{max-level}", String.valueOf(plugin.getMaxLevel(player, null, null))));
+    }
+
+    private ItemStack getHeldItem(Player player) {
+        ItemStack item = player.getInventory().getItemInMainHand();
+        if (item.getType().isAir()) {
+            player.sendMessage(plugin.getMessage("no-item"));
+            return null;
+        }
+        return item;
+    }
+
+    private Enchantment findEnchantment(Player player, String name) {
+        Enchantment enchantment = EnchantLimitRemover.getEnchantment(name);
+        if (enchantment == null) {
+            player.sendMessage(plugin.getMessage("invalid-enchant"));
+        }
+        return enchantment;
+    }
+
+    private boolean isOnCooldown(Player player) {
+        long left = cooldowns.getOrDefault(player.getUniqueId(), 0L) - System.currentTimeMillis();
+        if (left <= 0 || !hasCooldown(player)) {
+            return false;
+        }
+        player.sendMessage(plugin.getMessage("cooldown-active")
+                .replace("{time}", String.valueOf((left + 999) / 1000)));
+        return true;
+    }
+
+    private void startCooldown(Player player) {
+        if (hasCooldown(player)) {
+            long duration = plugin.getConfig().getLong("cooldowns.duration") * 1000;
+            cooldowns.put(player.getUniqueId(), System.currentTimeMillis() + duration);
+        }
+    }
+
+    private boolean hasCooldown(Player player) {
+        return plugin.getConfig().getBoolean("cooldowns.enabled") && !player.hasPermission("elr.bypass.cooldown");
+    }
+
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (!(sender instanceof Player player)) {
+            return List.of();
+        }
+
+        String sub = args[0].toLowerCase(Locale.ROOT);
+        List<String> options = List.of();
+        if (args.length == 1) {
+            options = SUBCOMMANDS.stream().filter(option -> canUse(player, option)).toList();
+        } else if (!canUse(player, sub)) {
+            return List.of();
+        } else if (args.length == 2 && (sub.equals("add") || sub.equals("remove"))) {
+            options = suggestEnchantments(sub.equals("add") && !player.hasPermission("elr.bypass.disabled"));
+        } else if (args.length == 3 && sub.equals("add")) {
+            options = suggestLevels(player, args[1]);
+        }
+
+        String typed = args[args.length - 1].toLowerCase(Locale.ROOT);
+        return options.stream().filter(option -> option.startsWith(typed)).toList();
+    }
+
+    private List<String> suggestEnchantments(boolean hideDisabled) {
+        List<String> names = new ArrayList<>();
+        for (Enchantment enchantment : EnchantLimitRemover.getEnchantmentRegistry()) {
+            if (!hideDisabled || !plugin.isDisabled(enchantment)) {
+                names.add(enchantment.getKey().getKey());
+            }
+        }
+        names.sort(null);
+        return names;
+    }
+
+    private List<String> suggestLevels(Player player, String name) {
+        Enchantment enchantment = EnchantLimitRemover.getEnchantment(name);
+        int max = plugin.getMaxLevel(player, enchantment, player.getInventory().getItemInMainHand().getType());
+
+        TreeSet<Integer> levels = new TreeSet<>();
+        for (int level : COMMON_LEVELS) {
+            levels.add(level);
+        }
+        levels.add(max);
+        return levels.headSet(max, true).stream().map(String::valueOf).toList();
     }
 }

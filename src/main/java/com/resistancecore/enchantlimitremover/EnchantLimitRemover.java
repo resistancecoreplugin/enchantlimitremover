@@ -1,253 +1,201 @@
 package com.resistancecore.enchantlimitremover;
 
-import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.configuration.file.FileConfiguration;
-import org.bukkit.enchantments.Enchantment;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.java.JavaPlugin;
 
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.HashMap;
+import java.util.Locale;
 
 public class EnchantLimitRemover extends JavaPlugin {
-    
-    private Map<String, Integer> permissionLevelCache = new HashMap<>();
-    
+
+    // Minecraft can't store anything higher than this on an item
+    static final int MAX_LEVEL = 255;
+
+    private FileConfiguration indonesian;
+
     @Override
     public void onEnable() {
-        // Save default config if it doesn't exist
         saveDefaultConfig();
-        
-        // Validate and fix config
-        validateConfig();
-        
-        // Register events and commands with plugin instance
+        reloadConfig();
+        indonesian = YamlConfiguration.loadConfiguration(
+                new InputStreamReader(getResource("messages_id.yml"), StandardCharsets.UTF_8));
+
         getServer().getPluginManager().registerEvents(new EnchantmentListener(this), this);
-        
-        // Register command executor and tab completer
-        if (getCommand("elrenchant") != null) {
-            getCommand("elrenchant").setExecutor(new EnchantCommand(this));
-            getCommand("elrenchant").setTabCompleter(new EnchantTabCompleter(this));
-        } else {
-            getLogger().severe("Command 'elrenchant' not found in plugin.yml!");
-        }
 
-        // Log successful enable
-        getLogger().info("==================================================");
-        getLogger().info("EnchantmentLimitRemover v" + getDescription().getVersion() + " has been enabled!");
-        getLogger().info("Author: " + getDescription().getAuthors());
-        getLogger().info("Base max enchant level: " + getConfig().getInt("max-enchant-level", 10));
-        getLogger().info("Absolute max level: " + getConfig().getInt("security.absolute-max-level", 1000));
-        getLogger().info("Permission levels enabled: " + getConfig().getBoolean("use-permission-levels", true));
-        getLogger().info("Item-specific limits enabled: " + getConfig().getBoolean("item-specific-limits.enabled", false));
-        getLogger().info("Debug mode: " + getConfig().getBoolean("debug", false));
-        
-        if (getConfig().getBoolean("debug", false)) {
-            getLogger().info("Debug information:");
-            getLogger().info("- Disabled enchantments: " + getConfig().getStringList("disabled-enchantments"));
-            getLogger().info("- Show messages: " + getConfig().getBoolean("show-messages", true));
-            getLogger().info("- Economy enabled: " + getConfig().getBoolean("economy.enabled", false));
-            getLogger().info("- Cooldowns enabled: " + getConfig().getBoolean("cooldowns.enabled", false));
-            getLogger().info("- Book enchanting fix: " + getConfig().getBoolean("enchanting-table.fix-book-enchanting", true));
-        }
-        
-        getLogger().info("==================================================");
-        
-        // Check for updates if enabled
-        if (getConfig().getBoolean("check-for-updates", true)) {
-            getLogger().info("Update checker is enabled. Checking for updates...");
+        // also handles tab completion
+        getCommand("elrenchant").setExecutor(new EnchantCommand(this));
+
+        getLogger().info("Max enchant level: " + getConfig().getInt("max-enchant-level")
+                + " (hard limit " + getConfig().getInt("security.absolute-max-level") + ")");
+
+        if (getConfig().getBoolean("check-for-updates")) {
+            UpdateChecker.run(this);
         }
     }
 
-    @Override
-    public void onDisable() {
-        // Clear cache
-        permissionLevelCache.clear();
-        
-        getLogger().info("==================================================");
-        getLogger().info("EnchantmentLimitRemover has been disabled!");
-        getLogger().info("Thank you for using our plugin!");
-        getLogger().info("==================================================");
-    }
-    
-    /**
-     * Validates and fixes configuration values
-     */
-    private void validateConfig() {
-        FileConfiguration config = getConfig();
-        boolean configChanged = false;
-        
-        // Validate max-enchant-level
-        if (config.getInt("max-enchant-level", -1) == -1 || config.getInt("max-enchant-level") < 1) {
-            getLogger().warning("Invalid max-enchant-level in config! Setting to default value: 10");
-            config.set("max-enchant-level", 10);
-            configChanged = true;
-        }
-        
-        // Validate absolute max level
-        int absoluteMax = config.getInt("security.absolute-max-level", 1000);
-        if (absoluteMax < 1 || absoluteMax > 32767) {
-            getLogger().warning("Invalid absolute-max-level! Setting to default: 1000");
-            config.set("security.absolute-max-level", 1000);
-            configChanged = true;
-        }
-        
-        // Validate base max vs absolute max
-        int baseMax = config.getInt("max-enchant-level", 10);
-        if (baseMax > absoluteMax) {
-            getLogger().warning("Base max-enchant-level (" + baseMax + ") is higher than absolute max (" + absoluteMax + ")! Adjusting base to " + absoluteMax);
-            config.set("max-enchant-level", absoluteMax);
-            configChanged = true;
-        }
-        
-        // Validate language setting
-        String language = config.getString("language", "en");
-        if (!language.equals("en") && !language.equals("id")) {
-            getLogger().warning("Invalid language setting! Supported languages: en, id. Setting to default: en");
-            config.set("language", "en");
-            configChanged = true;
-        }
-        
-        // Validate cooldown duration
-        if (config.getBoolean("cooldowns.enabled", false)) {
-            if (config.getInt("cooldowns.duration", -1) == -1 || config.getInt("cooldowns.duration") < 0) {
-                getLogger().warning("Invalid cooldown duration! Setting to default: 60 seconds");
-                config.set("cooldowns.duration", 60);
-                configChanged = true;
-            }
-        }
-        
-        // Validate economy cost
-        if (config.getBoolean("economy.enabled", false)) {
-            if (config.getDouble("economy.cost-per-level", -1) == -1 || config.getDouble("economy.cost-per-level") < 0) {
-                getLogger().warning("Invalid economy cost-per-level! Setting to default: 100");
-                config.set("economy.cost-per-level", 100.0);
-                configChanged = true;
-            }
-        }
-        
-        // Validate disabled enchantments list
-        if (config.getStringList("disabled-enchantments") == null) {
-            config.set("disabled-enchantments", new String[0]);
-            configChanged = true;
-        }
-        
-        // Validate disabled enchantments exist
-        List<String> disabledEnchants = config.getStringList("disabled-enchantments");
-        List<String> validDisabledEnchants = new java.util.ArrayList<>();
-        for (String enchantName : disabledEnchants) {
-            Enchantment enchant = Enchantment.getByKey(NamespacedKey.minecraft(enchantName.toLowerCase()));
-            if (enchant != null) {
-                validDisabledEnchants.add(enchantName.toLowerCase());
-            } else {
-                getLogger().warning("Invalid enchantment name in disabled list: " + enchantName);
-            }
-        }
-        if (validDisabledEnchants.size() != disabledEnchants.size()) {
-            config.set("disabled-enchantments", validDisabledEnchants);
-            configChanged = true;
-        }
-        
-        // Validate item-specific limits
-        if (config.getBoolean("item-specific-limits.enabled", false)) {
-            if (config.getConfigurationSection("item-specific-limits.items") != null) {
-                for (String itemKey : config.getConfigurationSection("item-specific-limits.items").getKeys(false)) {
-                    try {
-                        org.bukkit.Material.valueOf(itemKey.toUpperCase());
-                    } catch (IllegalArgumentException e) {
-                        getLogger().warning("Invalid material in item-specific-limits: " + itemKey);
-                        config.set("item-specific-limits.items." + itemKey, null);
-                        configChanged = true;
-                    }
-                }
-            }
-        }
-        
-        // Save config if changes were made
-        if (configChanged) {
-            saveConfig();
-            getLogger().info("Configuration has been validated and updated!");
-        }
-    }
-    
-    /**
-     * Reloads the plugin configuration
-     */
     @Override
     public void reloadConfig() {
         super.reloadConfig();
-        // Clear permission cache on reload
-        permissionLevelCache.clear();
         validateConfig();
-        getLogger().info("Configuration reloaded successfully!");
     }
-    
-    /**
-     * Gets the plugin version
-     */
-    public String getPluginVersion() {
-        return getDescription().getVersion();
-    }
-    
-    /**
-     * Checks if debug mode is enabled
-     */
-    public boolean isDebugEnabled() {
-        return getConfig().getBoolean("debug", false);
-    }
-    
-    /**
-     * Logs debug message if debug mode is enabled
-     */
-    public void debugLog(String message) {
-        if (isDebugEnabled()) {
-            getLogger().info("[DEBUG] " + message);
+
+    private void validateConfig() {
+        FileConfiguration config = getConfig();
+        boolean changed = false;
+
+        int absoluteMax = config.getInt("security.absolute-max-level");
+        if (absoluteMax < 1 || absoluteMax > MAX_LEVEL) {
+            getLogger().warning("absolute-max-level must be between 1 and " + MAX_LEVEL
+                    + " (was " + absoluteMax + "), using " + MAX_LEVEL);
+            absoluteMax = MAX_LEVEL;
+            config.set("security.absolute-max-level", absoluteMax);
+            changed = true;
+        }
+
+        int baseMax = config.getInt("max-enchant-level");
+        if (baseMax < 1 || baseMax > absoluteMax) {
+            int fixed = baseMax < 1 ? Math.min(10, absoluteMax) : absoluteMax;
+            getLogger().warning("max-enchant-level must be between 1 and " + absoluteMax
+                    + " (was " + baseMax + "), using " + fixed);
+            config.set("max-enchant-level", fixed);
+            changed = true;
+        }
+
+        String language = config.getString("language", "en");
+        if (!language.equals("en") && !language.equals("id")) {
+            getLogger().warning("Unknown language '" + language + "', using en");
+            config.set("language", "en");
+            changed = true;
+        }
+
+        if (config.getBoolean("cooldowns.enabled") && config.getInt("cooldowns.duration") < 0) {
+            getLogger().warning("cooldowns.duration can't be negative, using 60");
+            config.set("cooldowns.duration", 60);
+            changed = true;
+        }
+
+        if (config.getBoolean("economy.enabled") && config.getDouble("economy.cost-per-level") < 0) {
+            getLogger().warning("economy.cost-per-level can't be negative, using 100");
+            config.set("economy.cost-per-level", 100.0);
+            changed = true;
+        }
+
+        List<String> disabled = config.getStringList("disabled-enchantments");
+        List<String> known = new ArrayList<>();
+        for (String name : disabled) {
+            Enchantment enchantment = getEnchantment(name);
+            if (enchantment == null) {
+                getLogger().warning("Unknown enchantment in disabled-enchantments: " + name);
+            } else {
+                known.add(enchantment.getKey().getKey());
+            }
+        }
+        if (!known.equals(disabled)) {
+            config.set("disabled-enchantments", known);
+            changed = true;
+        }
+
+        ConfigurationSection items = config.getConfigurationSection("item-specific-limits.items");
+        if (config.getBoolean("item-specific-limits.enabled") && items != null) {
+            for (String item : items.getKeys(false)) {
+                if (Material.matchMaterial(item) == null) {
+                    getLogger().warning("Unknown item in item-specific-limits: " + item);
+                    items.set(item, null);
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed) {
+            saveConfig();
         }
     }
-    
-    /**
-     * Clears permission level cache for a player
-     */
-    public void clearPermissionCache(String playerName) {
-        permissionLevelCache.remove(playerName);
+
+    static Registry<Enchantment> getEnchantmentRegistry() {
+        return RegistryAccess.registryAccess().getRegistry(RegistryKey.ENCHANTMENT);
     }
-    
-    /**
-     * Gets cached or calculates permission level for player
-     */
-    public int getCachedPermissionLevel(org.bukkit.entity.Player player) {
-        String playerName = player.getName();
-        
-        if (permissionLevelCache.containsKey(playerName)) {
-            return permissionLevelCache.get(playerName);
-        }
-        
-        int level = calculatePermissionLevel(player);
-        permissionLevelCache.put(playerName, level);
-        
-        debugLog("Calculated permission level for " + playerName + ": " + level);
-        
-        return level;
+
+    /** Accepts both "sharpness" and "minecraft:sharpness", returns null if it doesn't exist. */
+    static Enchantment getEnchantment(String name) {
+        NamespacedKey key = NamespacedKey.fromString(name.toLowerCase(Locale.ROOT));
+        return key == null ? null : getEnchantmentRegistry().get(key);
     }
-    
+
     /**
-     * Calculates the maximum permission level for a player
+     * Highest level this player may have. Enchantment and item can be null to
+     * ignore item-specific limits.
      */
-    private int calculatePermissionLevel(org.bukkit.entity.Player player) {
-        if (!getConfig().getBoolean("use-permission-levels", true)) {
-            return 0; // No permission levels
+    int getMaxLevel(Player player, Enchantment enchantment, Material item) {
+        FileConfiguration config = getConfig();
+        int absoluteMax = config.getInt("security.absolute-max-level");
+        if (player.hasPermission("elr.bypass.limits")) {
+            return absoluteMax;
         }
-        
-        // Check common permission levels first (optimization)
-        int[] commonLevels = {1000, 500, 255, 100, 50, 20, 10, 5, 1};
-        
-        for (int level : commonLevels) {
+
+        int max = Math.max(config.getInt("max-enchant-level"), getPermissionLevel(player));
+
+        if (enchantment != null && item != null && config.getBoolean("item-specific-limits.enabled")) {
+            String path = "item-specific-limits.items." + item.name() + "." + enchantment.getKey().getKey();
+            // ignore the defaults in the jar, otherwise entries the owner deleted would still count
+            if (config.contains(path, true)) {
+                max = config.getInt(path);
+            }
+        }
+        return Math.min(max, absoluteMax);
+    }
+
+    /** True if this level is fine for everyone, so there is no need to look up permissions. */
+    boolean isBelowBaseLimit(int level) {
+        return level <= getConfig().getInt("max-enchant-level")
+                && !getConfig().getBoolean("item-specific-limits.enabled");
+    }
+
+    /** Highest elr.level.<number> the player has, 0 if none. */
+    private int getPermissionLevel(Player player) {
+        if (!getConfig().getBoolean("use-permission-levels")) {
+            return 0;
+        }
+        if (player.hasPermission("elr.level.1000") || player.hasPermission("elr.level.500")) {
+            return MAX_LEVEL;
+        }
+        for (int level = MAX_LEVEL; level > 0; level--) {
             if (player.hasPermission("elr.level." + level)) {
-                debugLog("Player " + player.getName() + " has permission elr.level." + level);
                 return level;
             }
         }
-        
-        return 0; // No permission level found
+        return 0;
+    }
+
+    boolean isDisabled(Enchantment enchantment) {
+        return getConfig().getStringList("disabled-enchantments").contains(enchantment.getKey().getKey());
+    }
+
+    String getMessage(String key) {
+        FileConfiguration config = getConfig();
+        String path = "messages." + key;
+        String message = config.getString(path);
+        boolean edited = !message.equals(config.getDefaults().getString(path));
+        if (!edited && "id".equals(config.getString("language"))) {
+            message = indonesian.getString(key, message);
+        }
+        return message.replace("{prefix}", config.getString("messages.prefix"));
+    }
+
+    void debug(String message) {
+        if (getConfig().getBoolean("debug")) {
+            getLogger().info("[DEBUG] " + message);
+        }
     }
 }

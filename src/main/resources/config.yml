@@ -1,82 +1,44 @@
-# ═══════════════════════════════════════════════════════════════
-# EnchantLimitRemover Configuration
-# Version: 2.1
-# ═══════════════════════════════════════════════════════════════
-
-# Language setting (available: en, id)
+# en or id. Messages you change at the bottom of this file are used as they are.
 language: en
 
-# ═══════════════════════════════════════════════════════════════
-# ENCHANTMENT LEVEL SETTINGS
-# ═══════════════════════════════════════════════════════════════
-
-# Base maximum enchantment level (applies to all players by default)
-# This is the minimum level that all players can use
+# Highest enchantment level for everyone
 max-enchant-level: 10
 
-# Enable permission-based levels
-# Players with elr.level.<number> permission can use higher levels
-# Example: elr.level.50 allows up to level 50 enchantments
-# The plugin checks common levels first for better performance
+# Let players go higher with elr.level.<number>, from elr.level.1 to elr.level.255
 use-permission-levels: true
 
-# List of disabled enchantments (use lowercase minecraft names)
-# Players with elr.bypass.disabled permission can still use these
-# Example: [curse_of_vanishing, curse_of_binding, channeling]
+# Enchantments nobody can use, except with elr.bypass.disabled
+# Example: [channeling, vanishing_curse]
 disabled-enchantments: []
 
-# ═══════════════════════════════════════════════════════════════
-# DISPLAY SETTINGS
-# ═══════════════════════════════════════════════════════════════
-
-# Whether to show enchantment messages to players
 show-messages: true
-
-# Debug mode (prints detailed information to console)
 debug: false
 
-# Check for updates on server startup
+# Look for a new release on GitHub when the server starts
 check-for-updates: true
 
-# ═══════════════════════════════════════════════════════════════
-# ECONOMY SETTINGS
-# ═══════════════════════════════════════════════════════════════
+# Price for /elrenchant add. elr.bypass.cost skips it.
 economy:
-  # Enable economy integration (requires Vault)
   enabled: false
-  # Cost per level of enchantment
+  # Money per level, needs Vault and an economy plugin
   cost-per-level: 100.0
-  # Use items instead of Vault economy
+  # Pay with items instead of money
   use-item-economy: false
   item:
-    # Material to use as currency
     material: DIAMOND
-    # Material value (cost multiplier)
+    # Items per level
     value: 1.0
 
-# ═══════════════════════════════════════════════════════════════
-# COOLDOWN SETTINGS
-# ═══════════════════════════════════════════════════════════════
+# Cooldown for /elrenchant add, in seconds. elr.bypass.cooldown skips it.
 cooldowns:
-  # Enable command cooldowns
   enabled: false
-  # Cooldown duration in seconds
   duration: 60
-  # Players with elr.bypass.cooldown permission can bypass cooldowns
 
-# ═══════════════════════════════════════════════════════════════
-# ITEM-SPECIFIC ENCHANTMENT LIMITS
-# ═══════════════════════════════════════════════════════════════
+# Max levels for specific items. These replace max-enchant-level and elr.level.*,
+# so they can be lower or higher, but never above absolute-max-level.
 item-specific-limits:
-  # Enable item-specific enchantment limits
-  # These limits override the base max-enchant-level and permission levels
-  # but cannot exceed the absolute-max-level
   enabled: false
-  
-  # Define limits per item type and enchantment
-  # Format: ITEM_TYPE: { enchantment_name: max_level }
   items:
-    # Sword enchantments
     DIAMOND_SWORD:
       sharpness: 10
       looting: 5
@@ -85,7 +47,7 @@ item-specific-limits:
       fire_aspect: 3
       knockback: 3
       sweeping_edge: 5
-    
+
     NETHERITE_SWORD:
       sharpness: 15
       looting: 8
@@ -94,23 +56,21 @@ item-specific-limits:
       fire_aspect: 5
       knockback: 5
       sweeping_edge: 8
-    
-    # Pickaxe enchantments
+
     DIAMOND_PICKAXE:
       efficiency: 10
       fortune: 5
       unbreaking: 10
       mending: 1
       silk_touch: 1
-    
+
     NETHERITE_PICKAXE:
       efficiency: 15
       fortune: 8
       unbreaking: 15
       mending: 1
       silk_touch: 1
-    
-    # Armor enchantments
+
     DIAMOND_HELMET:
       protection: 8
       respiration: 5
@@ -118,20 +78,20 @@ item-specific-limits:
       unbreaking: 10
       mending: 1
       thorns: 5
-    
+
     DIAMOND_CHESTPLATE:
       protection: 8
       thorns: 5
       unbreaking: 10
       mending: 1
-    
+
     DIAMOND_LEGGINGS:
       protection: 8
       swift_sneak: 3
       unbreaking: 10
       mending: 1
       thorns: 5
-    
+
     DIAMOND_BOOTS:
       protection: 8
       feather_falling: 10
@@ -141,8 +101,7 @@ item-specific-limits:
       unbreaking: 10
       mending: 1
       thorns: 5
-    
-    # Netherite armor (higher limits)
+
     NETHERITE_HELMET:
       protection: 12
       respiration: 8
@@ -150,20 +109,20 @@ item-specific-limits:
       unbreaking: 15
       mending: 1
       thorns: 8
-    
+
     NETHERITE_CHESTPLATE:
       protection: 12
       thorns: 8
       unbreaking: 15
       mending: 1
-    
+
     NETHERITE_LEGGINGS:
       protection: 12
       swift_sneak: 5
       unbreaking: 15
       mending: 1
       thorns: 8
-    
+
     NETHERITE_BOOTS:
       protection: 12
       feather_falling: 15
@@ -173,8 +132,7 @@ item-specific-limits:
       unbreaking: 15
       mending: 1
       thorns: 8
-    
-    # Ranged weapons
+
     BOW:
       power: 10
       punch: 3
@@ -182,14 +140,14 @@ item-specific-limits:
       infinity: 1
       unbreaking: 10
       mending: 1
-    
+
     CROSSBOW:
       quick_charge: 5
       multishot: 1
       piercing: 10
       unbreaking: 10
       mending: 1
-    
+
     TRIDENT:
       impaling: 10
       loyalty: 5
@@ -197,61 +155,35 @@ item-specific-limits:
       channeling: 1
       unbreaking: 10
       mending: 1
-    
-    # Tools
+
     FISHING_ROD:
       luck_of_the_sea: 5
       lure: 5
       unbreaking: 10
       mending: 1
-    
+
     SHEARS:
       efficiency: 5
       unbreaking: 10
       mending: 1
 
-# ═══════════════════════════════════════════════════════════════
-# ENCHANTING TABLE BEHAVIOR
-# ═══════════════════════════════════════════════════════════════
 enchanting-table:
-  # Allow enchanting books to enchanted books (fixes the main bug)
+  # Apply the limits when enchanting books too
   fix-book-enchanting: true
-  # Consume experience and lapis normally when using enchanting table
+  # false = enchanting costs no levels or lapis
   consume-resources: true
-  # Show enhanced enchantment options in enchanting table
-  enhanced-options: true
 
-# ═══════════════════════════════════════════════════════════════
-# SECURITY SETTINGS
-# ═══════════════════════════════════════════════════════════════
 security:
-  # Absolute maximum enchantment level (hard limit that cannot be exceeded)
-  # This is a safety measure to prevent extremely high levels
-  absolute-max-level: 1000
-  
-  # Log all enchantment activities to console
+  # Hard limit for everyone, including elr.bypass.limits.
+  # 255 is the highest level Minecraft can store.
+  absolute-max-level: 255
+  # Log enchanting to the console
   log-activities: true
-  
-  # Prevent enchantment stacking exploits
-  prevent-exploits: true
 
-# ═══════════════════════════════════════════════════════════════
-# PERFORMANCE SETTINGS
-# ═══════════════════════════════════════════════════════════════
-performance:
-  # Cache permission level checks for better performance
-  cache-checks: true
-  # Use async processing for heavy operations
-  async-processing: false
-
-# ═══════════════════════════════════════════════════════════════
-# CUSTOM ENCHANTMENTS (Future Feature)
-# ═══════════════════════════════════════════════════════════════
+# Planned, doesn't do anything yet
 custom-enchantments:
-  # Enable custom enchantments (planned for future versions)
   enabled: false
-  
-  # Custom enchantment definitions
+
   telekinesis:
     name: "Telekinesis"
     max-level: 1
@@ -260,7 +192,7 @@ custom-enchantments:
     cursed: false
     conflicts: []
     description: "Items and XP go directly to your inventory"
-  
+
   soulbound:
     name: "Soulbound"
     max-level: 1
@@ -269,7 +201,7 @@ custom-enchantments:
     cursed: false
     conflicts: []
     description: "Keep this item on death"
-  
+
   vein_miner:
     name: "Vein Miner"
     max-level: 3
@@ -279,37 +211,47 @@ custom-enchantments:
     conflicts: [fortune]
     description: "Mine blocks in veins"
 
-# ═══════════════════════════════════════════════════════════════
-# MESSAGES AND LOCALIZATION
-# ═══════════════════════════════════════════════════════════════
 messages:
-  # Prefix for all plugin messages
   prefix: "§6[§eELR§6] "
-  
-  # Success messages
+
   enchant-added: "§aSuccessfully added §e{enchantment} {level} §ato item!"
   enchant-removed: "§aSuccessfully removed §e{enchantment} §afrom item!"
   enchants-cleared: "§aAll enchantments removed from item!"
   config-reloaded: "§aPlugin configuration reloaded successfully!"
   item-enchanted: "§aItem successfully enchanted!"
-  
-  # Error messages
+
   no-permission: "§cYou don't have permission to use this command!"
+  player-only: "§cThis command can only be used by players!"
   no-item: "§cYou must hold an item in your main hand!"
+  not-on-item: "§cThis item doesn't have {enchantment}!"
   invalid-enchant: "§cInvalid enchantment name! Use §e/elrenchant list §cto see available enchantments."
   invalid-level: "§cInvalid level number! Please enter a valid integer."
   level-too-high: "§cMaximum enchantment level for you is §e{max-level}§c!"
   enchant-disabled: "§cThe enchantment §e{enchantment} §cis disabled!"
   cooldown-active: "§cYou must wait §e{time} §cseconds before using this command again!"
-  
-  # Info messages
+  cannot-afford: "§cYou need §e{cost} §cfor this!"
+  economy-unavailable: "§cThe economy is not available, please tell an admin."
+
   max-level-limited: "§6Enchantment level limited to §e{level} §6for §e{enchantment}"
   enchant-disabled-removed: "§6Disabled enchantment §e{enchantment} §6was removed from your {item}!"
   enchant-level-reduced: "§6Enchantment §e{enchantment} §6level was reduced from §c{old-level} §6to §a{new-level} §6on your {item}!"
   inventory-fixed: "§6Some enchantments in your inventory were adjusted to match your limits!"
 
-# ═══════════════════════════════════════════════════════════════
-# DO NOT MODIFY BELOW (Internal Settings)
-# ═══════════════════════════════════════════════════════════════
+  usage-add: "§cUsage: /elrenchant add <enchantment> <level>"
+  usage-remove: "§cUsage: /elrenchant remove <enchantment>"
+  help-header: "§6EnchantLimitRemover commands:"
+  help-add: "§e/elrenchant add <enchant> <level> §7- Add an enchantment to the held item"
+  help-remove: "§e/elrenchant remove <enchant> §7- Remove an enchantment"
+  help-clear: "§e/elrenchant clear §7- Remove all enchantments"
+  help-list: "§e/elrenchant list §7- List all enchantments"
+  help-info: "§e/elrenchant info §7- Show the enchantments on the held item"
+  help-reload: "§e/elrenchant reload §7- Reload the config"
+  list-header: "§6Available enchantments §7(your max level: §b{max-level}§7)"
+  list-entry: "§e- {enchantment} §7(vanilla max: §a{vanilla-max}§7)"
+  list-disabled: "§c- {enchantment} §7(disabled)"
+  info-item: "§6Item: §f{item}"
+  info-entry: "§a- {enchantment} {level} §7(max: §b{max-level}§7)"
+  info-none: "§7No enchantments"
+  info-max-level: "§eYour max level: §a{max-level}"
+
 config-version: 2
-last-updated: "2025-06-09"
